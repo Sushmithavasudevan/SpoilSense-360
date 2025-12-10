@@ -1,0 +1,322 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>SpoilSense-360 — Dashboard (Socket.IO + Charts)</title>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- Socket.IO client -->
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+
+  <style>
+    :root{
+      --card-bg:#fff; --muted:#6b7280;
+      --green:#16a34a; --yellow:#f59e0b; --red:#ef4444;
+    }
+    body{ font-family: Arial, sans-serif; margin:20px; background:#f3f4f6; color:#111; }
+    header{ display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    h1{ margin:0; font-size:22px; }
+    .topline{ color:var(--muted); font-size:13px; }
+    .layout{ display:grid; grid-template-columns: 360px 1fr 360px; gap:18px; margin-top:20px; }
+
+    /* Left column */
+    .panel{ background:var(--card-bg); padding:14px; border-radius:10px; box-shadow:0 6px 18px rgba(0,0,0,0.06); }
+    .sensor-grid{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .sensor-card{ padding:12px; border-radius:8px; background:#fff; text-align:center; }
+    .sensor-label{ color:var(--muted); font-size:13px; }
+    .sensor-value{ font-size:20px; font-weight:700; margin-top:6px; }
+
+    /* Center */
+    .charts-stack{ display:flex; flex-direction:column; gap:12px; }
+    .chart-row{ display:flex; gap:12px; }
+    .chart-wrap{ flex:1; padding:12px; background:var(--card-bg); border-radius:10px; }
+    .chart-title{ font-weight:600; font-size:14px; margin-bottom:8px; color:#111 }
+
+    /* Right column */
+    .status-box{ padding:14px; border-radius:10px; text-align:center; font-weight:700; }
+    .prediction{ margin-top:12px; }
+    .muted{ color:var(--muted); font-size:13px; }
+
+    @media(max-width:1100px){
+      .layout{ grid-template-columns:1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>SpoilSense-360 Dashboard</h1>
+    <div class="topline">Real-time aroma monitoring • E-Nose • ML Spoilage Prediction</div>
+  </div>
+  <div class="muted" id="backendMode">Backend: Auto</div>
+</header>
+
+<div class="layout">
+
+  <!-- LEFT SIDE: Sensor Cards + Radar + Bar -->
+  <div>
+
+    <div class="panel">
+      <strong>Live Sensor Readings</strong>
+      <div class="muted">Hybrid Gas Sensor Array</div>
+
+      <div style="text-align:right;margin-top:5px" class="muted" id="lastUpdate">—</div>
+
+      <div class="sensor-grid" style="margin-top:10px">
+        <div class="sensor-card"><div class="sensor-label">MQ-135 (VOC)</div><div id="v_mq135" class="sensor-value">—</div></div>
+        <div class="sensor-card"><div class="sensor-label">MQ-3 (Alcohol)</div><div id="v_mq3" class="sensor-value">—</div></div>
+
+        <div class="sensor-card"><div class="sensor-label">MQ-2</div><div id="v_mq2" class="sensor-value">—</div></div>
+        <div class="sensor-card"><div class="sensor-label">MQ-4</div><div id="v_mq4" class="sensor-value">—</div></div>
+
+        <div class="sensor-card"><div class="sensor-label">MQ-9</div><div id="v_mq9" class="sensor-value">—</div></div>
+        <div class="sensor-card"><div class="sensor-label">Temperature</div><div id="v_temp" class="sensor-value">—</div></div>
+
+        <div class="sensor-card" style="grid-column:1/3"><div class="sensor-label">Humidity</div><div id="v_hum" class="sensor-value">—</div></div>
+      </div>
+
+      <!-- Radar chart -->
+      <div style="margin-top:15px">
+        <strong>Gas Radar</strong>
+        <canvas id="radarCanvas" height="200"></canvas>
+      </div>
+
+    </div>
+
+    <!-- Bar graph -->
+    <div class="panel" style="margin-top:12px">
+      <strong>Gas Bar Graph</strong>
+      <canvas id="barCanvas" height="140"></canvas>
+    </div>
+  </div>
+
+  <!-- CENTER: MULTIPLE CHARTS -->
+  <div class="charts-stack">
+
+    <div class="chart-row">
+      <div class="chart-wrap">
+        <div class="chart-title">VOC Trend</div>
+        <canvas id="vocLine" height="120"></canvas>
+      </div>
+      <div class="chart-wrap">
+        <div class="chart-title">Temperature Trend</div>
+        <canvas id="tempLine" height="120"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-row">
+      <div class="chart-wrap">
+        <div class="chart-title">Humidity Trend</div>
+        <canvas id="humLine" height="120"></canvas>
+      </div>
+      <div class="chart-wrap">
+        <div class="chart-title">Latest Raw Payload</div>
+        <pre id="rawPayload" style="background:#f9fafb;height:120px;overflow:auto;padding:10px;border-radius:6px;border:1px solid #e5e7eb"></pre>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- RIGHT: AI Prediction + Status -->
+  <div>
+    <div class="panel">
+      <div class="status-box" id="statusBox" style="background:#e6ffed;color:#065f46">
+        Status: Waiting
+      </div>
+
+      <div class="prediction">
+        <strong>AI Spoilage Prediction</strong>
+        <div class="muted">Using /api/predict endpoint</div>
+
+        <div style="margin-top:10px">
+          <div id="predProb" style="font-size:30px;font-weight:700">—</div>
+          <div id="predStatus" class="muted">—</div>
+          <div id="predEta" class="muted">ETA: —</div>
+        </div>
+
+        <button id="btnForcePredict" style="margin-top:12px;padding:8px 10px;border-radius:6px;border:1px solid #d1d5db;background:white;cursor:pointer">
+          Force Predict Now
+        </button>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:12px">
+      <strong>Connection</strong>
+      <div class="muted" id="connState">Connecting...</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* Edit these when backend is deployed */
+const SOCKET_URL = "https://your-backend-url.onrender.com";  
+const PREDICT_URL = "https://your-backend-url.onrender.com/api/predict";
+
+/* If backend unavailable → auto simulation happens */
+let connected = false;
+let lastReceived = null;
+
+let history = { voc: [], temp: [], hum: [], labels: [] };
+const MAX_POINTS = 60;
+
+/* Setup Charts */
+const lineCfg = { responsive:true, animation:false, maintainAspectRatio:false, scales:{x:{display:false}} };
+
+const vocLine = new Chart(document.getElementById("vocLine"), {
+  type:"line",
+  data:{ labels:history.labels, datasets:[{ label:"MQ135", data:history.voc, borderColor:"#2563eb", tension:0.3 }]},
+  options:lineCfg
+});
+const tempLine = new Chart(document.getElementById("tempLine"), {
+  type:"line",
+  data:{ labels:history.labels, datasets:[{ label:"Temp", data:history.temp, borderColor:"#ef4444", tension:0.3 }]},
+  options:lineCfg
+});
+const humLine = new Chart(document.getElementById("humLine"), {
+  type:"line",
+  data:{ labels:history.labels, datasets:[{ label:"Humidity", data:history.hum, borderColor:"#059669", tension:0.3 }]},
+  options:lineCfg
+});
+
+const barChart = new Chart(document.getElementById("barCanvas"), {
+  type:"bar",
+  data:{ labels:["MQ135","MQ3","MQ2","MQ4","MQ9"], datasets:[{ label:"Gas Levels", data:[0,0,0,0,0], backgroundColor:["#60a5fa","#fb923c","#f87171","#facc15","#a5b4fc"] }] }
+});
+
+const radarChart = new Chart(document.getElementById("radarCanvas"), {
+  type:"radar",
+  data:{ labels:["MQ135","MQ3","MQ2","MQ4","MQ9"], datasets:[{ label:"Signature", data:[0,0,0,0,0], backgroundColor:"rgba(59,130,246,0.2)", borderColor:"#3b82f6" }] }
+});
+
+/*** FUNCTIONS ***/
+function updateUI(s){
+  document.getElementById("v_mq135").innerText = s.mq135;
+  document.getElementById("v_mq3").innerText = s.mq3;
+  document.getElementById("v_mq2").innerText = s.mq2;
+  document.getElementById("v_mq4").innerText = s.mq4;
+  document.getElementById("v_mq9").innerText = s.mq9;
+  document.getElementById("v_temp").innerText = s.temperature;
+  document.getElementById("v_hum").innerText = s.humidity;
+
+  document.getElementById("lastUpdate").innerText = new Date().toLocaleTimeString();
+  document.getElementById("rawPayload").innerText = JSON.stringify(lastReceived, null, 2);
+}
+
+function pushHistory(s){
+  history.labels.push(new Date().toLocaleTimeString());
+  history.voc.push(s.mq135);
+  history.temp.push(s.temperature);
+  history.hum.push(s.humidity);
+
+  if(history.labels.length > MAX_POINTS){
+    history.labels.shift(); history.voc.shift(); history.temp.shift(); history.hum.shift();
+  }
+
+  vocLine.update(); tempLine.update(); humLine.update();
+}
+
+function updateGasCharts(s){
+  const arr = [s.mq135,s.mq3,s.mq2,s.mq4,s.mq9];
+  barChart.data.datasets[0].data = arr;
+  barChart.update();
+
+  radarChart.data.datasets[0].data = arr;
+  radarChart.update();
+}
+
+function updateStatus(s){
+  const box = document.getElementById("statusBox");
+  if(s.mq135 < 300){ box.style.background="#e6ffed"; box.style.color="#065f46"; box.innerText="Status: Fresh"; }
+  else if(s.mq135 < 400){ box.style.background="#fff7ed"; box.style.color="#92400e"; box.innerText="Status: Early Spoilage"; }
+  else { box.style.background="#ffefef"; box.style.color="#7f1d1d"; box.innerText="Status: Spoiled"; }
+}
+
+async function predict(sensors){
+  try{
+    const res = await fetch(PREDICT_URL,{
+      method:"POST",
+      headers:{ "Content-Type":"application/json" },
+      body:JSON.stringify(sensors)
+    });
+    const j = await res.json();
+
+    document.getElementById("predProb").innerText = Math.round(j.probability*100)+"%";
+    document.getElementById("predStatus").innerText = "Status: "+j.status;
+    document.getElementById("predEta").innerText = "ETA: "+j.eta_hours+" hrs";
+  }
+  catch(e){
+    document.getElementById("predStatus").innerText = "Predict unavailable";
+  }
+}
+
+/**************** SOCKET.IO CONNECT ****************/
+let socket = null;
+
+function connectSocket(){
+  try{
+    socket = io(SOCKET_URL);
+  }catch(e){
+    startSimulation();
+    return;
+  }
+
+  socket.on("connect",()=>{
+    connected = true;
+    document.getElementById("connState").innerText = "Connected";
+  });
+
+  socket.on("disconnect",()=>{
+    connected = false;
+    document.getElementById("connState").innerText = "Disconnected → Simulation mode";
+    startSimulation();
+  });
+
+  socket.on("sensor:update",(payload)=>{
+    connected = true;
+    lastReceived = payload;
+    const s = payload.sensors;
+
+    updateUI(s);
+    pushHistory(s);
+    updateGasCharts(s);
+    updateStatus(s);
+    predict(s);
+  });
+
+  setTimeout(()=>{ if(!connected) startSimulation(); },1500);
+}
+
+/**************** SIMULATION MODE ****************/
+function startSimulation(){
+  document.getElementById("connState").innerText = "Simulation Active";
+  setInterval(()=>{
+    const s={
+      mq135:Math.floor(250+Math.random()*200),
+      mq3:Math.floor(20+Math.random()*40),
+      mq2:Math.floor(80+Math.random()*100),
+      mq4:Math.floor(5+Math.random()*30),
+      mq9:Math.floor(1+Math.random()*10),
+      temperature:(22+Math.random()*5).toFixed(1),
+      humidity:(40+Math.random()*20).toFixed(1)
+    };
+    lastReceived={ sensors:s, meta:{simulated:true} };
+    updateUI(s); pushHistory(s); updateGasCharts(s); updateStatus(s); predict(s);
+  },2000);
+}
+
+/*********** FORCE PREDICT BUTTON ***********/
+document.getElementById("btnForcePredict").onclick = ()=>{
+  if(lastReceived?.sensors) predict(lastReceived.sensors);
+};
+
+/*********** INIT ***********/
+connectSocket();
+
+</script>
+
+</body>
+</html>
