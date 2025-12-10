@@ -21,6 +21,12 @@
     .topline{ color:var(--muted); font-size:13px; }
     .layout{ display:grid; grid-template-columns: 360px 1fr 360px; gap:18px; margin-top:20px; }
 
+    /* Fix charts being too long */
+    .chart-wrap canvas {
+        height: 220px !important;
+        max-height: 220px !important;
+    }
+
     /* Left column */
     .panel{ background:var(--card-bg); padding:14px; border-radius:10px; box-shadow:0 6px 18px rgba(0,0,0,0.06); }
     .sensor-grid{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
@@ -99,18 +105,18 @@
     <div class="chart-row">
       <div class="chart-wrap">
         <div class="chart-title">VOC Trend</div>
-        <canvas id="vocLine" height="120"></canvas>
+        <canvas id="vocLine"></canvas>
       </div>
       <div class="chart-wrap">
         <div class="chart-title">Temperature Trend</div>
-        <canvas id="tempLine" height="120"></canvas>
+        <canvas id="tempLine"></canvas>
       </div>
     </div>
 
     <div class="chart-row">
       <div class="chart-wrap">
         <div class="chart-title">Humidity Trend</div>
-        <canvas id="humLine" height="120"></canvas>
+        <canvas id="humLine"></canvas>
       </div>
       <div class="chart-wrap">
         <div class="chart-title">Latest Raw Payload</div>
@@ -152,18 +158,18 @@
 </div>
 
 <script>
-/* Edit these when backend is deployed */
-const SOCKET_URL = "https://your-backend-url.onrender.com";  
-const PREDICT_URL = "https://your-backend-url.onrender.com/api/predict";
+/* When backend is deployed replace URLs */
+const SOCKET_URL = "http://localhost:4000";
+const PREDICT_URL = "http://localhost:4000/api/predict";
 
-/* If backend unavailable → auto simulation happens */
+/* If backend unavailable → simulation mode */
 let connected = false;
 let lastReceived = null;
 
 let history = { voc: [], temp: [], hum: [], labels: [] };
 const MAX_POINTS = 60;
 
-/* Setup Charts */
+/* CHART SETUP */
 const lineCfg = { responsive:true, animation:false, maintainAspectRatio:false, scales:{x:{display:false}} };
 
 const vocLine = new Chart(document.getElementById("vocLine"), {
@@ -173,7 +179,7 @@ const vocLine = new Chart(document.getElementById("vocLine"), {
 });
 const tempLine = new Chart(document.getElementById("tempLine"), {
   type:"line",
-  data:{ labels:history.labels, datasets:[{ label:"Temp", data:history.temp, borderColor:"#ef4444", tension:0.3 }]},
+  data:{ labels:history.labels, datasets:[{ label:"Temperature", data:history.temp, borderColor:"#ef4444", tension:0.3 }]},
   options:lineCfg
 });
 const humLine = new Chart(document.getElementById("humLine"), {
@@ -184,15 +190,22 @@ const humLine = new Chart(document.getElementById("humLine"), {
 
 const barChart = new Chart(document.getElementById("barCanvas"), {
   type:"bar",
-  data:{ labels:["MQ135","MQ3","MQ2","MQ4","MQ9"], datasets:[{ label:"Gas Levels", data:[0,0,0,0,0], backgroundColor:["#60a5fa","#fb923c","#f87171","#facc15","#a5b4fc"] }] }
+  data:{ labels:["MQ135","MQ3","MQ2","MQ4","MQ9"],
+    datasets:[{label:"Gas Levels",data:[0,0,0,0,0],
+    backgroundColor:["#60a5fa","#fb923c","#f87171","#facc15","#a5b4fc"]}]
+  }
 });
 
 const radarChart = new Chart(document.getElementById("radarCanvas"), {
   type:"radar",
-  data:{ labels:["MQ135","MQ3","MQ2","MQ4","MQ9"], datasets:[{ label:"Signature", data:[0,0,0,0,0], backgroundColor:"rgba(59,130,246,0.2)", borderColor:"#3b82f6" }] }
+  data:{
+    labels:["MQ135","MQ3","MQ2","MQ4","MQ9"],
+    datasets:[{label:"Signature",data:[0,0,0,0,0],
+    backgroundColor:"rgba(59,130,246,0.2)",borderColor:"#3b82f6"}]
+  }
 });
 
-/*** FUNCTIONS ***/
+/***** UPDATE FUNCTIONS *****/
 function updateUI(s){
   document.getElementById("v_mq135").innerText = s.mq135;
   document.getElementById("v_mq3").innerText = s.mq3;
@@ -203,7 +216,7 @@ function updateUI(s){
   document.getElementById("v_hum").innerText = s.humidity;
 
   document.getElementById("lastUpdate").innerText = new Date().toLocaleTimeString();
-  document.getElementById("rawPayload").innerText = JSON.stringify(lastReceived, null, 2);
+  document.getElementById("rawPayload").innerText = JSON.stringify(lastReceived,null,2);
 }
 
 function pushHistory(s){
@@ -220,7 +233,7 @@ function pushHistory(s){
 }
 
 function updateGasCharts(s){
-  const arr = [s.mq135,s.mq3,s.mq2,s.mq4,s.mq9];
+  const arr=[s.mq135,s.mq3,s.mq2,s.mq4,s.mq9];
   barChart.data.datasets[0].data = arr;
   barChart.update();
 
@@ -229,10 +242,10 @@ function updateGasCharts(s){
 }
 
 function updateStatus(s){
-  const box = document.getElementById("statusBox");
-  if(s.mq135 < 300){ box.style.background="#e6ffed"; box.style.color="#065f46"; box.innerText="Status: Fresh"; }
-  else if(s.mq135 < 400){ box.style.background="#fff7ed"; box.style.color="#92400e"; box.innerText="Status: Early Spoilage"; }
-  else { box.style.background="#ffefef"; box.style.color="#7f1d1d"; box.innerText="Status: Spoiled"; }
+  const box=document.getElementById("statusBox");
+  if(s.mq135<300){ box.style.background="#e6ffed"; box.style.color="#065f46"; box.innerText="Status: Fresh";}
+  else if(s.mq135<400){ box.style.background="#fff7ed"; box.style.color="#92400e"; box.innerText="Status: Early Spoilage";}
+  else { box.style.background="#ffefef"; box.style.color="#7f1d1d"; box.innerText="Status: Spoiled";}
 }
 
 async function predict(sensors){
@@ -253,7 +266,7 @@ async function predict(sensors){
   }
 }
 
-/**************** SOCKET.IO CONNECT ****************/
+/********** SOCKET.IO CONNECTION **********/
 let socket = null;
 
 function connectSocket(){
@@ -265,20 +278,20 @@ function connectSocket(){
   }
 
   socket.on("connect",()=>{
-    connected = true;
-    document.getElementById("connState").innerText = "Connected";
+    connected=true;
+    document.getElementById("connState").innerText="Connected";
   });
 
   socket.on("disconnect",()=>{
-    connected = false;
-    document.getElementById("connState").innerText = "Disconnected → Simulation mode";
+    connected=false;
+    document.getElementById("connState").innerText="Disconnected → Simulation";
     startSimulation();
   });
 
   socket.on("sensor:update",(payload)=>{
-    connected = true;
-    lastReceived = payload;
-    const s = payload.sensors;
+    connected=true;
+    lastReceived=payload;
+    const s=payload.sensors;
 
     updateUI(s);
     pushHistory(s);
@@ -290,9 +303,9 @@ function connectSocket(){
   setTimeout(()=>{ if(!connected) startSimulation(); },1500);
 }
 
-/**************** SIMULATION MODE ****************/
+/********** SIMULATION MODE **********/
 function startSimulation(){
-  document.getElementById("connState").innerText = "Simulation Active";
+  document.getElementById("connState").innerText="Simulation Active";
   setInterval(()=>{
     const s={
       mq135:Math.floor(250+Math.random()*200),
@@ -303,19 +316,16 @@ function startSimulation(){
       temperature:(22+Math.random()*5).toFixed(1),
       humidity:(40+Math.random()*20).toFixed(1)
     };
-    lastReceived={ sensors:s, meta:{simulated:true} };
+    lastReceived={ sensors:s };
     updateUI(s); pushHistory(s); updateGasCharts(s); updateStatus(s); predict(s);
   },2000);
 }
 
-/*********** FORCE PREDICT BUTTON ***********/
-document.getElementById("btnForcePredict").onclick = ()=>{
+document.getElementById("btnForcePredict").onclick=()=>{
   if(lastReceived?.sensors) predict(lastReceived.sensors);
 };
 
-/*********** INIT ***********/
 connectSocket();
-
 </script>
 
 </body>
